@@ -80,6 +80,9 @@ export class Database implements OnModuleInit, OnModuleDestroy {
         .collection("mobile_login_codes")
         .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       this.db
+        .collection("mobile_review_gallery_uploads")
+        .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      this.db
         .collection("users")
         .createIndex({ firebaseUid: 1 }, { unique: true, sparse: true }),
       this.db

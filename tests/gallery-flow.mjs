@@ -285,6 +285,7 @@ try {
   }
   const projectInput = {
     title: "Mampara de galería en San Luis",
+    excerpt: "Instalación de mampara con perfilería de aluminio en San Luis.",
     category: "interiores",
     location: "San Luis",
     tags: ["Mamparas"],
@@ -507,6 +508,77 @@ try {
   assert.equal((await mobileGet(mobileWebPhoto.url, galleryToken)).status, 403);
   const reviewAccount = await mobileGet("/mobile/auth/me", galleryToken);
   assert.deepEqual((await reviewAccount.json()).photoCategories, []);
+
+  const { passwordHash } = await db.collection("users").findOne({
+    username: "gallery-local-test",
+  });
+  const appleReviewer = await db.collection("users").insertOne({
+    username: "review-app-store",
+    name: "Revisión App Store",
+    passwordHash,
+    emailVerified: true,
+    status: "active",
+    role: null,
+    mobileReview: true,
+  });
+  const appleToken = await mobileLogin("review-app-store");
+  const appleSession = await mobileGet("/mobile/auth/me", appleToken);
+  const appleProfile = await appleSession.json();
+  assert.equal(appleSession.status, 200);
+  assert.equal(appleProfile.review, false);
+  assert.ok(appleProfile.photoCategories.some(({ id }) => id === "interiores"));
+  const samples = await mobileGet(endpoint, appleToken);
+  assert.equal((await samples.json()).total, 6);
+  const appleSubmission = randomUUID();
+  const sampleUpload = () =>
+    galleryUpload(image, {
+      name: "Muestra de reseña",
+      category: "interiores",
+      submissionId: appleSubmission,
+    });
+  const appleSaved = await mobileUpload(appleToken, sampleUpload());
+  assert.equal(appleSaved.status, 201);
+  const { id: applePhotoId } = await appleSaved.json();
+  const appleRetry = await mobileUpload(appleToken, sampleUpload());
+  assert.deepEqual(await appleRetry.json(), { id: applePhotoId });
+  const appleFiltered = await mobileGet(
+    endpoint + "?source=upload&category=interiores&search=Muestra",
+    appleToken,
+  );
+  assert.deepEqual(
+    (await appleFiltered.json()).items.map(({ id }) => id),
+    [applePhotoId],
+  );
+  const applePhoto = await mobileGet(endpoint + "/" + applePhotoId, appleToken);
+  assert.equal(applePhoto.status, 200);
+  assert.equal(applePhoto.headers.get("content-type"), "image/webp");
+  assert.ok((await applePhoto.arrayBuffer()).byteLength > 0);
+  assert.equal((await mobileGet(mobileWebPhoto.url, appleToken)).status, 404);
+  assert.equal(
+    (await mobileGet(mobileProjectItems[0].url, appleToken)).status,
+    403,
+  );
+  assert.equal(
+    (await mobileGet(endpoint + "/" + applePhotoId, adminToken)).status,
+    404,
+  );
+  assert.equal(
+    await db.collection("gallery_uploads").countDocuments({
+      _id: new ObjectId(applePhotoId),
+    }),
+    0,
+  );
+  await db
+    .collection("mobile_review_gallery_uploads")
+    .updateOne(
+      { owner: appleReviewer.insertedId, _id: new ObjectId(applePhotoId) },
+      { $set: { expiresAt: new Date(0) } },
+    );
+  assert.equal(
+    (await mobileGet(endpoint + "/" + applePhotoId, appleToken)).status,
+    404,
+  );
+
   await db
     .collection("users")
     .updateOne(

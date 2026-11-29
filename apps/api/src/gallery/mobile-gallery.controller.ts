@@ -15,7 +15,11 @@ import {
 } from "@nestjs/common";
 import type { Request, Response } from "express";
 import type { ObjectId } from "mongodb";
-import { CATEGORIES, categoryIds } from "@veca/content";
+import {
+  CATEGORIES,
+  categoryIds,
+  type GalleryUploadPhoto,
+} from "@veca/content";
 import { Readable } from "node:stream";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -35,18 +39,28 @@ import {
 
 const secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const photos = [
-  ["fachada", "Fachada de vidrio", "facade.webp"],
-  ["interior", "División interior", "interior.webp"],
-  ["mampara", "Mampara corredera", "mamparas.webp"],
-  ["oficina", "Cristalería de oficina", "oficina.webp"],
-  ["detalle", "Detalle de instalación", "detail.webp"],
-  ["ventana", "Ventana residencial", "vivienda.webp"],
-].map(([id, title, file]) => ({
+  ["fachada", "Fachada de vidrio", "facade.webp", "publication"],
+  ["interior", "División interior", "interior.webp", "publication"],
+  ["mampara", "Mampara corredera", "mamparas.webp", "publication"],
+  ["oficina", "Cristalería de oficina", "oficina.webp", "publication"],
+  ["detalle", "Detalle de instalación", "detail.webp", "lead"],
+  ["ventana", "Ventana residencial", "vivienda.webp", "lead"],
+].map(([id, title, file, source]) => ({
   id,
   title,
+  source,
   subtitle: "Foto de muestra",
   url: new URL("/assets/" + file, config.SITE_ORIGIN).href,
 }));
+
+function mobileUploadPhoto(photo: GalleryUploadPhoto) {
+  return {
+    id: photo.id,
+    url: "/mobile/photos/" + photo.id,
+    title: photo.name,
+    subtitle: CATEGORIES.find(({ id }) => id === photo.category)?.name || "",
+  };
+}
 
 @PublicEndpoint()
 @Controller("mobile")
@@ -165,13 +179,16 @@ export class MobileGalleryController {
   @Get("auth/me")
   async me(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     res.set("Cache-Control", "no-store");
-    const { user, review } = await this.access.resolve(req);
+    const { user, review, reviewOwner } = await this.access.resolve(req);
+    // The shipped app uses this flag to hide staff controls. Authorization
+    // still uses the internal review flag and the isolated review collection.
+    const viewOnly = review && !reviewOwner;
     return {
       name: user.name,
       email: user.email,
-      review,
+      review: viewOnly,
       hasPassword: user.authMethods.includes("password"),
-      photoCategories: review
+      photoCategories: viewOnly
         ? []
         : CATEGORIES.map(({ id, name }) => ({ id, name })),
     };
@@ -197,6 +214,7 @@ export class MobileGalleryController {
       file,
       body,
       req.galleryUser.username,
+      req.reviewOwner,
     );
     return { id: photo.id };
   }
@@ -208,7 +226,7 @@ export class MobileGalleryController {
     @Res({ passthrough: true }) res: Response,
   ) {
     res.set("Cache-Control", "private, no-store");
-    const { user, review } = await this.access.resolve(req);
+    const { user, review, reviewOwner } = await this.access.resolve(req);
     const { search, page, source, category } = parse(
       z
         .object({
@@ -221,31 +239,43 @@ export class MobileGalleryController {
       input,
     );
     if (review) {
-      const items =
+      const samples =
         source === "upload" || category
           ? []
-          : photos.filter((p) =>
-              p.title.toLowerCase().includes(search.toLowerCase()),
+          : photos.filter(
+              (p) =>
+                (!reviewOwner || !source || p.source === source) &&
+                p.title.toLowerCase().includes(search.toLowerCase()),
             );
-      return {
-        items: page === 1 ? items : [],
-        total: items.length,
-        pages: items.length ? 1 : 0,
-      };
+      const pageSize = 36;
+      const offset = (page - 1) * pageSize;
+      const uploaded =
+        reviewOwner && (!source || source === "upload")
+          ? await this.uploads.listReview(
+              reviewOwner,
+              search,
+              category,
+              offset,
+              pageSize,
+            )
+          : { items: [], total: 0 };
+      const sampleOffset = Math.max(0, offset - uploaded.total);
+      const items = [
+        ...uploaded.items.map(mobileUploadPhoto),
+        ...samples.slice(
+          sampleOffset,
+          sampleOffset + pageSize - uploaded.items.length,
+        ),
+      ];
+      const total = uploaded.total + samples.length;
+      return { items, total, pages: Math.ceil(total / pageSize) };
     }
     const result = await this.gallery.list(
       { search, page, source, category },
       user.permissions.includes("projects"),
     );
     const items = result.items.map((photo) => {
-      if (photo.source === "upload")
-        return {
-          id: photo.id,
-          url: "/mobile/photos/" + photo.id,
-          title: photo.name,
-          subtitle:
-            CATEGORIES.find(({ id }) => id === photo.category)?.name || "",
-        };
+      if (photo.source === "upload") return mobileUploadPhoto(photo);
       if (photo.source === "lead")
         return {
           id: photo.id,
@@ -275,7 +305,12 @@ export class MobileGalleryController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    if ((await this.access.resolve(req)).review) throw new ForbiddenException();
+    const { review, reviewOwner } = await this.access.resolve(req);
+    if (reviewOwner) {
+      this.send(res, await this.uploads.readReview(reviewOwner, id));
+      return;
+    }
+    if (review) throw new ForbiddenException();
     this.send(res, await this.gallery.read(id));
   }
 

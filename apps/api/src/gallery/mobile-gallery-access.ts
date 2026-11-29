@@ -9,7 +9,10 @@ import type { Request } from "express";
 import type { ObjectId } from "mongodb";
 import { AuthService } from "../auth/auth.service";
 
-export type MobileGalleryUploadRequest = Request & { galleryUser: SessionUser };
+export type MobileGalleryUploadRequest = Request & {
+  galleryUser: SessionUser;
+  reviewOwner?: ObjectId;
+};
 
 @Injectable()
 export class MobileGalleryAccess implements CanActivate {
@@ -30,7 +33,9 @@ export class MobileGalleryAccess implements CanActivate {
     }));
     if (!review && !user.permissions.includes("gallery"))
       throw new ForbiddenException("Tu cuenta no tiene acceso a Galería.");
-    return { user, review };
+    const reviewOwner =
+      review && user.username === "review-app-store" ? userId : undefined;
+    return { user, review, reviewOwner };
   }
 
   async resolve(req: Request) {
@@ -43,12 +48,13 @@ export class MobileGalleryAccess implements CanActivate {
 
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<MobileGalleryUploadRequest>();
-    const { user, review } = await this.resolve(req);
-    if (review)
+    const { user, review, reviewOwner } = await this.resolve(req);
+    if (review && !reviewOwner)
       throw new ForbiddenException(
         "La cuenta de muestra no puede subir fotos.",
       );
     req.galleryUser = user;
+    req.reviewOwner = reviewOwner;
     return true;
   }
 }

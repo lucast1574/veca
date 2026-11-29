@@ -12,7 +12,8 @@ import {
   GALLERY_PHOTO_NAME_MAX,
   type GalleryUploadPhoto,
 } from "@veca/content";
-import { ObjectId } from "mongodb";
+import { Binary, ObjectId } from "mongodb";
+import { Readable } from "node:stream";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { z } from "zod";
@@ -55,6 +56,14 @@ export type GalleryUploadDocument = Omit<
   uploadedBy: string;
 };
 
+type ReviewUploadDocument = GalleryUploadDocument & {
+  owner: ObjectId;
+  expiresAt: Date;
+  image: Binary;
+};
+
+const REVIEW_UPLOAD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class GalleryUploads {
   constructor(
@@ -65,6 +74,12 @@ export class GalleryUploads {
   get collection() {
     return this.database.db.collection<GalleryUploadDocument>(
       "gallery_uploads",
+    );
+  }
+
+  private get reviewCollection() {
+    return this.database.db.collection<ReviewUploadDocument>(
+      "mobile_review_gallery_uploads",
     );
   }
 
@@ -89,6 +104,7 @@ export class GalleryUploads {
     file: Express.Multer.File | undefined,
     body: unknown,
     actor: string,
+    reviewOwner?: ObjectId,
   ) {
     const { submissionId, ...data } = parse(uploadSchema, body);
     if (!file) throw new BadRequestException("Selecciona una foto.");
@@ -98,12 +114,24 @@ export class GalleryUploads {
     // details get a different ID, even if a client reuses the submission ID.
     const id = new ObjectId(
       createHash("sha256")
-        .update(JSON.stringify([actor, submissionId, data.name, data.category]))
+        .update(
+          JSON.stringify([
+            reviewOwner?.toHexString() ?? actor,
+            submissionId,
+            data.name,
+            data.category,
+          ]),
+        )
         .update(file.buffer)
         .digest()
         .subarray(0, 12),
     );
-    const saved = await this.collection.findOne({ _id: id });
+    const saved = reviewOwner
+      ? await this.reviewCollection.findOne(
+          { _id: id, owner: reviewOwner, expiresAt: { $gt: new Date() } },
+          { projection: { image: 0 } },
+        )
+      : await this.collection.findOne({ _id: id });
     if (saved) return this.view(saved);
     let buffer: Buffer;
     try {
@@ -136,6 +164,25 @@ export class GalleryUploads {
       createdAt: new Date().toISOString(),
       uploadedBy: actor,
     };
+    if (reviewOwner) {
+      if (buffer.length > GALLERY_PHOTO_MAX_BYTES)
+        throw new PayloadTooLargeException("La foto supera los 12 MB.");
+      await this.reviewCollection.updateOne(
+        { _id: id, owner: reviewOwner },
+        {
+          $set: {
+            ...data,
+            createdAt: doc.createdAt,
+            uploadedBy: actor,
+            owner: reviewOwner,
+            expiresAt: new Date(Date.now() + REVIEW_UPLOAD_TTL_MS),
+            image: new Binary(buffer),
+          },
+        },
+        { upsert: true },
+      );
+      return this.view(doc);
+    }
     await this.storage.put(this.key(id), buffer);
     const stored = await this.collection.findOneAndUpdate(
       { _id: id },
@@ -152,6 +199,48 @@ export class GalleryUploads {
     )
       throw new NotFoundException();
     return this.storage.get(this.key(id));
+  }
+
+  async listReview(
+    owner: ObjectId,
+    search: string,
+    category: "" | GalleryUploadDocument["category"],
+    offset: number,
+    limit: number,
+  ) {
+    const filter = {
+      owner,
+      expiresAt: { $gt: new Date() },
+      ...(search && {
+        name: {
+          $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+          $options: "i",
+        },
+      }),
+      ...(category && { category }),
+    };
+    const [items, total] = await Promise.all([
+      this.reviewCollection
+        .find<GalleryUploadDocument>(filter, { projection: { image: 0 } })
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(offset)
+        .limit(limit)
+        .toArray(),
+      this.reviewCollection.countDocuments(filter),
+    ]);
+    return { items: items.map((item) => this.view(item)), total };
+  }
+
+  async readReview(owner: ObjectId, id: string) {
+    if (!ObjectId.isValid(id)) throw new NotFoundException();
+    const photo = await this.reviewCollection.findOne({
+      _id: new ObjectId(id),
+      owner,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!photo) throw new NotFoundException();
+    const image = photo.image.value();
+    return { Body: Readable.from([image]), ContentLength: image.byteLength };
   }
 
   private key(id: ObjectId) {

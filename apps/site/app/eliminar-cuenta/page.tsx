@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { Icon } from "@veca/ui/src/Icon";
 import { SiteFooter } from "../../components/SiteChrome";
 import { galleryApi } from "../../lib/gallery-account";
-import { GalleryPage } from "../../components/GalleryPage";
 import { DeleteAccount } from "./DeleteAccount";
+import styles from "./account-deletion.module.css";
 
 export const metadata: Metadata = {
   title: "Eliminar cuenta de Galería VECA",
@@ -12,25 +13,58 @@ export const metadata: Metadata = {
 export default function AccountDeletion() {
   return (
     <>
-      <GalleryPage title="Eliminar cuenta">
-        <p>
-          Elimina tu cuenta de Galería VECA y del panel con el mismo acceso que
-          usas para iniciar sesión.
-        </p>
-        <DeleteAccount api={galleryApi} />
-        <p>
-          Eliminamos el perfil, la foto de perfil, las credenciales y las
-          sesiones. Conservamos los registros necesarios para la operación de
-          las obras y el cumplimiento de obligaciones aplicables. Consulta
-          nuestra <a href="/privacidad/">política de privacidad</a>.
-        </p>
-        <p>
-          Si quieres eliminar un dato específico y conservar tu cuenta, escribe
-          a <a href="mailto:ventas@veca.com.pe">ventas@veca.com.pe</a> e indica
-          el dato que quieres eliminar. El equipo confirmará que la solicitud
-          corresponde a tu cuenta.
-        </p>
-      </GalleryPage>
+      <main id="contenido" className={styles.page}>
+        <div className={styles.frame}>
+          <header className={styles.header}>
+            <a href="/" className={styles.brand}>
+              <img
+                src="/assets/logo.svg"
+                alt="Vidrios VECA, inicio"
+                width="72"
+                height="47"
+              />
+            </a>
+            <a href="/galeria/" className={styles.back}>
+              <Icon name="arrow-right" size={18} />
+              Galería VECA
+            </a>
+          </header>
+          <div className={styles.content}>
+            <section className={styles.intro} aria-labelledby="account-title">
+              <h1 id="account-title">Eliminar cuenta</h1>
+              <p>
+                Elimina tu cuenta de Galería VECA y del panel. Para confirmar,
+                usa el mismo acceso con el que inicias sesión.
+              </p>
+              <DeleteAccount api={galleryApi} />
+            </section>
+            <div className={styles.details}>
+              <section className={styles.detail} aria-labelledby="data-title">
+                <h2 id="data-title">Qué pasa con tus datos</h2>
+                <p>
+                  Se eliminan tu perfil, tu foto y tus credenciales, y se
+                  cierran todas tus sesiones. Conservamos los registros
+                  necesarios para la operación de las obras y el cumplimiento de
+                  las obligaciones aplicables.
+                </p>
+                <a href="/privacidad/">Política de privacidad</a>
+              </section>
+              <section
+                className={styles.detail}
+                aria-labelledby="support-title"
+              >
+                <h2 id="support-title">Eliminar solo un dato</h2>
+                <p>
+                  Si quieres conservar tu cuenta, escríbenos e indica qué dato
+                  quieres eliminar. El equipo verificará que la solicitud
+                  corresponde a tu cuenta.
+                </p>
+                <a href="mailto:ventas@veca.com.pe">ventas@veca.com.pe</a>
+              </section>
+            </div>
+          </div>
+        </div>
+      </main>
       <SiteFooter />
     </>
   );
