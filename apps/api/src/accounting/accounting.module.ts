@@ -42,6 +42,7 @@ import { AccountingService } from "./accounting.service";
 import { AccountingTrendsService } from "./accounting-trends.service";
 import { SireService } from "./sire.service";
 import { SireProvider } from "./sire-provider";
+import { SireClosingController } from "./sire-closing.controller";
 import { SireSyncService } from "./sire-sync.service";
 import { SirePurchasesService } from "./sire-purchases.service";
 import { LaborController } from "./labor.controller";
@@ -451,6 +452,7 @@ class FiscalConnectionController {
   imports: [CrmModule, MediaModule, WarehouseModule, PersonnelModule],
   controllers: [
     AccountingController,
+    SireClosingController,
     AccountingPurchasesController,
     LeadInvoiceRequestController,
     FiscalConnectionController,

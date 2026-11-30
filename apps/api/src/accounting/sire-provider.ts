@@ -1,8 +1,10 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { sireClosingStage, type SireBook } from "@veca/content";
 import { z } from "zod";
 import { fiscalIssuerRuc, fiscalLiveKey } from "../common/fiscal-config";
 
@@ -20,13 +22,16 @@ const proposal = z.object({
     .optional(),
 });
 
+const closing = z.object({
+  ruc: z.string(),
+  period: z.string(),
+  book: z.enum(["sales", "purchases"]),
+  status: sireClosingStage,
+});
+
 @Injectable()
 export class SireProvider {
-  private async request<T>(
-    path: string,
-    schema: z.ZodType<T>,
-    data?: object,
-  ): Promise<T> {
+  private async fetchBytes(path: string, data?: object, key?: string) {
     if (
       !fiscalLiveKey.startsWith("asu_live_") ||
       !/^\d{11}$/.test(fiscalIssuerRuc)
@@ -46,6 +51,7 @@ export class SireProvider {
           headers: {
             "X-API-Key": fiscalLiveKey,
             "Content-Type": "application/json",
+            ...(key && { "Idempotency-Key": key }),
           },
           ...(data && { body: JSON.stringify(data) }),
         },
@@ -71,6 +77,15 @@ export class SireProvider {
         "La consulta de SUNAT tardó demasiado o no está disponible. Puedes reintentar o comparar un archivo TXT.",
       );
     }
+    return { response, bytes };
+  }
+
+  private async request<T>(
+    path: string,
+    schema: z.ZodType<T>,
+    data?: object,
+  ): Promise<T> {
+    const { response, bytes } = await this.fetchBytes(path, data);
     if (response.status >= 500)
       throw new ServiceUnavailableException(
         "SUNAT no está disponible en este momento. Vuelve a consultar en unos minutos o compara un archivo TXT del periodo.",
@@ -119,5 +134,56 @@ export class SireProvider {
   }
   poll(job: string) {
     return this.request("proposals/" + encodeURIComponent(job), proposal);
+  }
+
+  async closingStatus(period: string, book: SireBook) {
+    const query = new URLSearchParams({ period, book });
+    const result = await this.fetchBytes(`closing?${query}`);
+    return this.readClosing(result, period, book);
+  }
+
+  async prepareClosing(
+    period: string,
+    book: SireBook,
+    confirmation: { confirm: true; noNonDomiciledOperations?: true },
+  ) {
+    const key = `veca-sire-closing-${fiscalIssuerRuc}-${book}-${period}`;
+    const result = await this.fetchBytes(
+      "closing",
+      { period, book, ...confirmation },
+      key,
+    );
+    return this.readClosing(result, period, book);
+  }
+
+  private readClosing(
+    { response, bytes }: { response: Response; bytes: Buffer },
+    period: string,
+    book: SireBook,
+  ) {
+    if (response.status === 404) return { status: "unavailable" as const };
+    if (response.status === 409)
+      throw new ConflictException(
+        "SUNAT aún no confirma un resultado para este período. Consulta el estado antes de volver a enviar.",
+      );
+    if (!response.ok)
+      throw new ServiceUnavailableException(
+        "No se pudo consultar el cierre en SUNAT. Puedes consultar el estado o continuar en SOL.",
+      );
+    let result: z.infer<typeof closing>;
+    try {
+      result = closing.parse(JSON.parse(bytes.toString("utf8")));
+      if (
+        result.ruc !== fiscalIssuerRuc ||
+        result.period !== period ||
+        result.book !== book
+      )
+        throw new Error("Unexpected closing scope");
+    } catch {
+      throw new ServiceUnavailableException(
+        "No se pudo confirmar el RUC, libro y período del cierre en SUNAT.",
+      );
+    }
+    return { status: result.status };
   }
 }

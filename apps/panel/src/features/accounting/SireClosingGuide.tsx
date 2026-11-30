@@ -4,6 +4,7 @@ import type { AccountingPeriod, SireBook } from "@veca/content";
 import { Modal } from "../../components/Modal";
 import { Button } from "../../components/ui";
 import { SalesPending } from "./AccountingPeriodPending";
+import { SireClosingActions } from "./SireClosingActions";
 import {
   accountingPath,
   QueryState,
@@ -83,6 +84,7 @@ function ClosingDialog({
       }
     >
       <QueryState {...report} />
+      <SireClosingActions key={`${month}-${book}`} month={month} book={book} />
       <ol className="sire-closing-steps">
         <li>
           <strong>
@@ -130,16 +132,15 @@ function ClosingDialog({
               ? "Registro de compras (RCE)"
               : "Registro de ventas e ingresos (RVIE)"}
             . Selecciona {month}, revisa la propuesta y sigue los pasos de
-            aceptación y generación del registro. La generación definitiva se
-            realiza en el portal de SUNAT.
+            aceptación y generación del registro. Si preparaste el preliminar en
+            VECA, continúa desde ese paso en SOL.
           </p>
         </li>
         <li>
           <strong>Conserva la constancia de presentación</strong>
           <p>
-            Descárgala desde SUNAT al terminar. Consultar o guardar un
-            comprobante en VECA no acredita que el registro haya sido
-            presentado.
+            Cuando SUNAT confirme la generación, recupera la constancia en tu
+            Buzón SOL.
           </p>
         </li>
       </ol>

@@ -35,6 +35,7 @@ try {
     method = "GET",
     authorized = true,
     csrf = true,
+    input,
   ) => {
     const r = await fetch(base + path, {
       method,
@@ -42,7 +43,9 @@ try {
         Origin: "http://localhost:3300",
         ...(authorized && { Cookie: cookie }),
         ...(csrf && { "X-Veca-Csrf": session.csrf }),
+        ...(input && { "Content-Type": "application/json" }),
       },
+      ...(input && { body: JSON.stringify(input) }),
     });
     return { status: r.status, data: await r.json() };
   };
@@ -259,24 +262,113 @@ try {
     assert.equal(unavailable.status, 503);
     assert.match(unavailable.data.message, /SUNAT no está disponible/);
     assert.equal(JSON.stringify(unavailable.data).includes("<html>"), false);
-    const admin = await db.collection("users").findOne({ username: "admin" });
+    const close = (month, book) => `${root}${month}/sire/${book}/closing`;
+    const path = close("2026-10", "sales");
+    assert.equal((await request(path, "GET", false)).status, 401);
+    assert.equal(
+      (await request(path, "POST", true, false, { confirm: true })).status,
+      403,
+    );
+    assert.equal(
+      (await request(path, "POST", true, true, { confirm: false })).status,
+      400,
+    );
+    assert.deepEqual((await request(path)).data, { status: "proposal" });
+    assert.deepEqual(
+      (await request(path, "POST", true, true, { confirm: true })).data,
+      { status: "pending" },
+    );
+    assert.deepEqual((await request(path)).data, { status: "preliminary" });
+    const uncertainPath = close("2026-07", "sales");
+    assert.equal(
+      (await request(uncertainPath, "POST", true, true, { confirm: true }))
+        .status,
+      409,
+    );
+    assert.deepEqual((await request(uncertainPath)).data, {
+      status: "preliminary",
+    });
+    const purchasePath = close("2026-10", "purchases");
+    assert.equal(
+      (await request(purchasePath, "POST", true, true, { confirm: true }))
+        .status,
+      400,
+    );
+    assert.equal(
+      (
+        await request(purchasePath, "POST", true, true, {
+          confirm: true,
+          noNonDomiciledOperations: false,
+        })
+      ).status,
+      400,
+    );
+    assert.deepEqual((await request(purchasePath)).data, {
+      status: "proposal",
+    });
+    assert.deepEqual((await request(close("2026-02", "purchases"))).data, {
+      status: "unavailable",
+    });
+    assert.equal((await request(close("2026-03", "purchases"))).status, 503);
+    assert.deepEqual((await request(close("2026-01", "purchases"))).data, {
+      status: "generated",
+    });
+    const users = db.collection("users");
+    const roles = db.collection("roles");
+    const admin = await users.findOne({ username: "admin" });
+    const readOnly = "qa-accounting-read-only";
+    await roles.insertOne({
+      id: readOnly,
+      name: "Consulta contable QA",
+      permissions: ["accounting"],
+      revision: 1,
+    });
     try {
-      await db
-        .collection("users")
-        .updateOne({ _id: admin._id }, { $set: { role: "operations" } });
+      await users.updateOne({ _id: admin._id }, { $set: { role: readOnly } });
+      assert.equal((await request(purchasePath)).status, 200);
+      assert.equal(
+        (
+          await request(purchasePath, "POST", true, true, {
+            confirm: true,
+            noNonDomiciledOperations: true,
+          })
+        ).status,
+        403,
+      );
+      await users.updateOne(
+        { _id: admin._id },
+        { $set: { role: "accounting" } },
+      );
+      assert.deepEqual(
+        (
+          await request(purchasePath, "POST", true, true, {
+            confirm: true,
+            noNonDomiciledOperations: true,
+          })
+        ).data,
+        { status: "pending" },
+      );
+      await users.updateOne(
+        { _id: admin._id },
+        { $set: { role: "operations" } },
+      );
       assert.equal((await request(startPath("sales"), "POST")).status, 403);
       assert.equal((await request(salesInbox)).status, 403);
+      assert.equal(
+        (await request(path, "POST", true, true, { confirm: true })).status,
+        403,
+      );
+      assert.equal((await request(path)).status, 403);
       assert.equal(
         (await request("/admin/accounting/sire/connection")).status,
         403,
       );
     } finally {
-      await db
-        .collection("users")
-        .updateOne({ _id: admin._id }, { $set: { role: admin.role } });
+      await users.updateOne({ _id: admin._id }, { $set: { role: admin.role } });
+      await roles.deleteOne({ id: readOnly });
     }
     console.log(
-      "PASS SIRE: conexión, compras/ventas automáticas, espera, comparación, libro/RUC, periodo vacío, caída del proveedor, sesión, CSRF y permisos.",
+      "PASS SIRE: comparación y preliminar de compras/ventas, identidad, estados, proveedor anterior, sesión, CSRF y permisos de Contabilidad.",
     );
   } finally {
     await db.collection("accounting_invoices").deleteMany({

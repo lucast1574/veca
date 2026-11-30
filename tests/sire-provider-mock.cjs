@@ -3,6 +3,7 @@ if (process.env.NODE_ENV !== "test")
   throw new Error("SIRE mock requires NODE_ENV=test");
 const nativeFetch = globalThis.fetch;
 const jobs = new Map();
+const closingAttempts = new Map();
 const ruc = "20616656156";
 const response = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -56,6 +57,53 @@ globalThis.fetch = async (input, options = {}) => {
     return nativeFetch(input, options);
   if (url.pathname.endsWith("/connection"))
     return response({ configured: true });
+  if (url.pathname === `${prefix}closing`) {
+    const submitting = options.method === "POST";
+    const { period, book, confirm, noNonDomiciledOperations } = submitting
+      ? JSON.parse(options.body)
+      : Object.fromEntries(url.searchParams);
+    if (period === "2026-02") return new Response("Not found", { status: 404 });
+    if (period === "2026-03")
+      return response({
+        ruc: "20131312955",
+        period,
+        book,
+        status: "proposal",
+        receiptAvailable: false,
+      });
+    const key = `${period}-${book}`;
+    if (submitting) {
+      if (
+        confirm !== true ||
+        noNonDomiciledOperations !==
+          (book === "purchases" ? true : undefined) ||
+        options.headers["Idempotency-Key"] !==
+          `veca-sire-closing-${ruc}-${book}-${period}`
+      )
+        return response({ error: { code: "INVALID_QA_REQUEST" } }, 400);
+      closingAttempts.set(key, "preliminary");
+      if (period === "2026-07")
+        return response({ error: { code: "SIRE_CLOSING_UNCONFIRMED" } }, 409);
+      return response({
+        ruc,
+        period,
+        book,
+        status: "pending",
+        receiptAvailable: false,
+      });
+    }
+    const status =
+      period === "2026-01"
+        ? "generated"
+        : (closingAttempts.get(key) ?? "proposal");
+    return response({
+      ruc,
+      period,
+      book,
+      status,
+      receiptAvailable: false,
+    });
+  }
   if (url.pathname.endsWith("/proposals") && options.method === "POST") {
     const { period, book } = JSON.parse(options.body);
     if (period === "2026-05")

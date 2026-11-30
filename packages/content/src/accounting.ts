@@ -231,6 +231,18 @@ export const accountingTotals = (items: InvoiceInput["items"]) => {
 };
 
 export type SireBook = "purchases" | "sales";
+
+export const sireClosingStage = z.enum([
+  "proposal",
+  "pending",
+  "preliminary",
+  "generated",
+  "unavailable",
+]);
+
+export type SireClosing = {
+  status: z.infer<typeof sireClosingStage>;
+};
 export type SireSale = {
   reference: string;
   taxId: string;
