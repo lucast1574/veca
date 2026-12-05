@@ -27,6 +27,7 @@ import { Select } from "@veca/ui/src/Select";
 import { API_BASE, api } from "../../lib/api";
 import { Button, Field, Notice } from "../../components/ui";
 import { Modal } from "../../components/Modal";
+import { MonthPicker } from "../../components/MonthPicker";
 import {
   accountingPath,
   amount,
@@ -141,16 +142,15 @@ export function AccountingCosts({
         </p>
       )}
       <div className="accounting-filters">
-        <Field label="Filtrar por periodo">
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => {
-              setPage(1);
-              setMonth(e.target.value);
-            }}
-          />
-        </Field>
+        <MonthPicker
+          label="Filtrar por periodo"
+          value={month}
+          currentMonth={today().slice(0, 7)}
+          onChange={(value) => {
+            setPage(1);
+            setMonth(value);
+          }}
+        />
       </div>
       {!purchaseId && month && (
         <SirePurchaseInbox

@@ -1,0 +1,114 @@
+.month-picker {
+  min-width: 0;
+}
+
+.month-picker-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  gap: 12px;
+  padding: 0 14px;
+  color: var(--panel-ink);
+  background: var(--panel-surface);
+  border: 1px solid var(--panel-edge);
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.month-picker-trigger span::first-letter {
+  text-transform: uppercase;
+}
+
+.month-picker-months button {
+  text-transform: capitalize;
+}
+
+.month-picker-trigger svg {
+  flex-shrink: 0;
+  color: var(--panel-secondary);
+}
+
+.month-picker-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  box-sizing: border-box;
+  color: var(--panel-ink);
+  background: var(--panel-surface);
+  border: 1px solid var(--panel-edge);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgb(36 38 65 / 12%);
+  font: inherit;
+}
+
+.month-picker-year {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.month-picker-months {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.month-picker-panel button {
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.month-picker-year button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+}
+
+.month-picker-panel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.month-picker-trigger:is(:hover, :focus-visible, [aria-expanded="true"]),
+.month-picker-panel button:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--panel-raised);
+  outline: none;
+  box-shadow: none;
+}
+
+.month-picker-months button[aria-current="date"] {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.month-picker-months button[aria-pressed="true"] {
+  color: var(--panel-accent);
+  background: var(--panel-accent-soft);
+  font-weight: 700;
+}
+
+.month-picker-months button[aria-pressed="true"]:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.month-picker-panel .month-picker-clear {
+  width: 100%;
+  margin-top: 8px;
+  color: var(--panel-secondary);
+}

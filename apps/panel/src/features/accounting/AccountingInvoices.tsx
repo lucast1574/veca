@@ -20,6 +20,7 @@ import {
 import { Select } from "@veca/ui/src/Select";
 import { Button, Field, Notice } from "../../components/ui";
 import { Modal } from "../../components/Modal";
+import { MonthPicker } from "../../components/MonthPicker";
 import { API_BASE, api } from "../../lib/api";
 import { SireSalesReview } from "./SireSalesReview";
 import { SireClosingGuide } from "./SireClosingGuide";
@@ -151,16 +152,15 @@ export function AccountingInvoices({
         </div>
       </header>
       <div className="accounting-filters">
-        <Field label="Periodo de ventas">
-          <input
-            type="month"
-            value={month}
-            onChange={(event) => {
-              if (!queue) setPage(1);
-              setMonth(event.target.value);
-            }}
-          />
-        </Field>
+        <MonthPicker
+          label="Periodo de ventas"
+          value={month}
+          currentMonth={today().slice(0, 7)}
+          onChange={(value) => {
+            if (!queue) setPage(1);
+            setMonth(value);
+          }}
+        />
       </div>
       {month && (
         <SireSalesReview
